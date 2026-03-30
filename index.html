@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task Stopwatch</title>
+  <style>
+    :root {
+      --bg: #f7f7f5;
+      --card: #ffffff;
+      --text: #222;
+      --muted: #666;
+      --border: #e7e5e4;
+      --shadow: 0 8px 24px rgba(0,0,0,.08);
+      --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .card {
+      width: min(100%, 520px);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 22px;
+    }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: start;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: .92rem;
+    }
+    .timer {
+      font-size: clamp(2.2rem, 8vw, 4rem);
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      letter-spacing: -.04em;
+      margin: 12px 0 18px;
+      text-align: center;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    button, input {
+      width: 100%;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      padding: 12px 14px;
+      font: inherit;
+      background: white;
+      color: var(--text);
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      transition: transform .05s ease, background .15s ease;
+    }
+    button:hover { background: #fafaf9; }
+    button:active { transform: translateY(1px); }
+    .meta {
+      display: grid;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .pill {
+      font-size: .8rem;
+      color: var(--muted);
+      background: #fafaf9;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 10px;
+      white-space: nowrap;
+    }
+    .footer {
+      margin-top: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .small-btn {
+      width: auto;
+      padding: 10px 12px;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="top">
+      <div>
+        <h1 id="title">Task Stopwatch</h1>
+        <div class="muted">Eigener Timer pro Task über <span class="mono">?task=...</span></div>
+      </div>
+      <div class="pill" id="taskBadge">task: default</div>
+    </div>
+
+    <div class="timer" id="display">00:00:00</div>
+
+    <div class="controls">
+      <button id="startPauseBtn">Start</button>
+      <button id="lapBtn">Zwischenzeit</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+
+    <div class="meta">
+      <div class="row">
+        <input id="labelInput" type="text" placeholder="Optionaler Task-Name" />
+        <button class="small-btn" id="saveLabelBtn">Name speichern</button>
+      </div>
+      <div class="row">
+        <div class="muted">Gesamtzeit in Minuten</div>
+        <div class="pill" id="minutesPill">0 min</div>
+      </div>
+      <div class="row">
+        <div class="muted">Gesamtzeit in Stunden</div>
+        <div class="pill" id="hoursPill">0.00 h</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div class="muted">Zwischenzeiten</div>
+      <div>
+        <button class="small-btn" id="copyBtn">Zeit kopieren</button>
+        <button class="small-btn" id="copyTaskUrlBtn">Task-URL kopieren</button>
+      </div>
+    </div>
+    <div id="laps" class="muted" style="margin-top:10px; line-height:1.7"></div>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const taskId = params.get('task') || 'default';
+    const storageKey = `notion-task-stopwatch:${taskId}`;
+
+    const els = {
+      display: document.getElementById('display'),
+      startPauseBtn: document.getElementById('startPauseBtn'),
+      lapBtn: document.getElementById('lapBtn'),
+      resetBtn: document.getElementById('resetBtn'),
+      title: document.getElementById('title'),
+      taskBadge: document.getElementById('taskBadge'),
+      labelInput: document.getElementById('labelInput'),
+      saveLabelBtn: document.getElementById('saveLabelBtn'),
+      minutesPill: document.getElementById('minutesPill'),
+      hoursPill: document.getElementById('hoursPill'),
+      laps: document.getElementById('laps'),
+      copyBtn: document.getElementById('copyBtn'),
+      copyTaskUrlBtn: document.getElementById('copyTaskUrlBtn')
+    };
+
+    let state = loadState();
+    let interval = null;
+
+    function defaultState() {
+      return {
+        elapsedMs: 0,
+        running: false,
+        startedAt: null,
+        label: '',
+        laps: []
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) return defaultState();
+        return { ...defaultState(), ...JSON.parse(raw) };
+      } catch {
+        return defaultState();
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(storageKey, JSON.stringify(state));
+    }
+
+    function getElapsedMs() {
+      if (!state.running || !state.startedAt) return state.elapsedMs;
+      return state.elapsedMs + (Date.now() - state.startedAt);
+    }
+
+    function formatMs(ms) {
+      const totalSeconds = Math.floor(ms / 1000);
+      const h = String(Math.floor(totalSeconds / 3600)).padStart(2, '0');
+      const m = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
+      const s = String(totalSeconds % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function render() {
+      const elapsed = getElapsedMs();
+      els.display.textContent = formatMs(elapsed);
+      els.startPauseBtn.textContent = state.running ? 'Pause' : 'Start';
+      els.taskBadge.textContent = `task: ${taskId}`;
+      const title = state.label?.trim() ? state.label.trim() : 'Task Stopwatch';
+      els.title.textContent = title;
+      els.labelInput.value = state.label || '';
+      const minutes = Math.round(elapsed / 60000);
+      const hours = (elapsed / 3600000).toFixed(2);
+      els.minutesPill.textContent = `${minutes} min`;
+      els.hoursPill.textContent = `${hours} h`;
+      els.laps.innerHTML = state.laps.length
+        ? state.laps.map((lap, i) => `<div>Zwischenzeit ${i + 1}: <span class="mono">${lap}</span></div>`).join('')
+        : '<div>Noch keine Zwischenzeiten</div>';
+    }
+
+    function startInterval() {
+      stopInterval();
+      interval = setInterval(render, 250);
+    }
+
+    function stopInterval() {
+      if (interval) clearInterval(interval);
+      interval = null;
+    }
+
+    function start() {
+      if (state.running) return;
+      state.running = true;
+      state.startedAt = Date.now();
+      saveState();
+      startInterval();
+      render();
+    }
+
+    function pause() {
+      if (!state.running) return;
+      state.elapsedMs = getElapsedMs();
+      state.running = false;
+      state.startedAt = null;
+      saveState();
+      stopInterval();
+      render();
+    }
+
+    function reset() {
+      state = defaultState();
+      saveState();
+      stopInterval();
+      render();
+    }
+
+    function addLap() {
+      state.laps.push(formatMs(getElapsedMs()));
+      saveState();
+      render();
+    }
+
+    function saveLabel() {
+      state.label = els.labelInput.value.trim();
+      saveState();
+      render();
+    }
+
+    async function copyTime() {
+      const elapsed = getElapsedMs();
+      const minutes = Math.round(elapsed / 60000);
+      const hours = (elapsed / 3600000).toFixed(2);
+      const text = `${formatMs(elapsed)} | ${minutes} min | ${hours} h`;
+      await navigator.clipboard.writeText(text);
+      els.copyBtn.textContent = 'Kopiert';
+      setTimeout(() => els.copyBtn.textContent = 'Zeit kopieren', 1200);
+    }
+
+    async function copyTaskUrl() {
+      const url = new URL(location.href);
+      url.searchParams.set('task', taskId);
+      await navigator.clipboard.writeText(url.toString());
+      els.copyTaskUrlBtn.textContent = 'URL kopiert';
+      setTimeout(() => els.copyTaskUrlBtn.textContent = 'Task-URL kopieren', 1200);
+    }
+
+    els.startPauseBtn.addEventListener('click', () => state.running ? pause() : start());
+    els.lapBtn.addEventListener('click', addLap);
+    els.resetBtn.addEventListener('click', reset);
+    els.saveLabelBtn.addEventListener('click', saveLabel);
+    els.copyBtn.addEventListener('click', copyTime);
+    els.copyTaskUrlBtn.addEventListener('click', copyTaskUrl);
+    els.labelInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') saveLabel();
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
+        e.preventDefault();
+        state.running ? pause() : start();
+      }
+      if (e.key.toLowerCase() === 'r' && e.target.tagName !== 'INPUT') {
+        reset();
+      }
+      if (e.key.toLowerCase() === 'l' && e.target.tagName !== 'INPUT') {
+        addLap();
+      }
+    });
+
+    if (state.running) startInterval();
+    render();
+  </script>
+</body>
+</html>
